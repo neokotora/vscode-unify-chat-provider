@@ -242,8 +242,10 @@ export class OpenAIResponsesProvider implements ApiProvider {
       outItems.splice(index, 1, ...raw);
     }
 
+    const filteredOutItems = this.filterOrphanFunctionCallOutputs(outItems);
+
     const result: ConvertedMessagesResult = {
-      input: outItems,
+      input: filteredOutItems,
       sessionId: firstSessionId ?? this.generateSessionId(),
     };
     if (enableVolcContextCacheLinking && latestResponseId !== undefined) {
@@ -251,6 +253,34 @@ export class OpenAIResponsesProvider implements ApiProvider {
       result.inputAfterPreviousResponse = outItemsAfterLatestResponse;
     }
     return result;
+  }
+
+  private filterOrphanFunctionCallOutputs(
+    items: ResponseInputItem[],
+  ): ResponseInputItem[] {
+    const knownCallIds = new Set<string>();
+    const filtered: ResponseInputItem[] = [];
+
+    for (const item of items) {
+      if (item.type === 'function_call') {
+        if (item.call_id) {
+          knownCallIds.add(item.call_id);
+        }
+        filtered.push(item);
+        continue;
+      }
+
+      if (item.type === 'function_call_output') {
+        if (item.call_id && knownCallIds.has(item.call_id)) {
+          filtered.push(item);
+        }
+        continue;
+      }
+
+      filtered.push(item);
+    }
+
+    return filtered;
   }
 
   convertPart(

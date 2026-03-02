@@ -244,14 +244,57 @@ export class OpenAIChatCompletionProvider implements ApiProvider {
       outMessages[index] = raw;
     }
 
+    const filteredMessages = this.filterOrphanToolResultMessages(outMessages);
+
     // TODO 将连续的不同种类的 Assistant 消息尽量合并为一条消息（比如 content, reasoning_content, tool_calls 可以合并，但是 content, content 则不可以合并，(content and reasoning_content), tool_calls 可以合并）
 
     // add a cache breakpoint at the end.
     if (shouldApplyCacheControl) {
-      this.applyCacheControl(outMessages);
+      this.applyCacheControl(filteredMessages);
     }
 
-    return outMessages;
+    return filteredMessages;
+  }
+
+  private filterOrphanToolResultMessages(
+    messages: ChatCompletionMessageParam[],
+  ): ChatCompletionMessageParam[] {
+    const knownToolCallIds = new Set<string>();
+    const filtered: ChatCompletionMessageParam[] = [];
+
+    for (const message of messages) {
+      if (
+        message.role === 'assistant' &&
+        Array.isArray(message.tool_calls)
+      ) {
+        for (const toolCall of message.tool_calls) {
+          if (
+            toolCall.type === 'function' &&
+            typeof toolCall.id === 'string' &&
+            toolCall.id
+          ) {
+            knownToolCallIds.add(toolCall.id);
+          }
+        }
+        filtered.push(message);
+        continue;
+      }
+
+      if (message.role === 'tool') {
+        if (
+          typeof message.tool_call_id === 'string' &&
+          message.tool_call_id &&
+          knownToolCallIds.has(message.tool_call_id)
+        ) {
+          filtered.push(message);
+        }
+        continue;
+      }
+
+      filtered.push(message);
+    }
+
+    return filtered;
   }
 
   private applyCacheControl(messages: ChatCompletionMessageParam[]): void {
